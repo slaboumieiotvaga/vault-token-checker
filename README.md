@@ -11,10 +11,10 @@ Go-экспортёр опрашивает StatefulSet во всех namespace K
 `GET /v1/auth/token/lookup-self`. Токену нужен доступ `read` к
 `auth/token/lookup-self`. При нескольких токенах в одном StatefulSet
 метрика показывает минимальный TTL. Vault возвращает TTL в секундах.
-`-1` означает, что Vault явно признал токен недействительным, например
-после истечения срока или отзыва. Ответ `403 permission denied` без
-`invalid token` учитывается как ошибка проверки. Токены отсутствуют
-в логах и метриках.
+`-1` означает, что Vault признал токен недействительным или проверка
+завершилась ошибкой. Например, ответ `403 permission denied` без
+`invalid token` даёт `-1` и учитывается как ошибка проверки.
+Токены отсутствуют в логах и метриках.
 
 ```prometheus
 token_ttl{engine="insure-users",secret="ois-policy-nsg-b2b-sales-integration",namespace="production"} 2.1089846e+07
@@ -22,9 +22,12 @@ token_ttl{engine="insure-users",secret="ois-policy-task",namespace="production"}
 ```
 
 StatefulSet без токена пропускаются. Если проверка хотя бы одного токена
-StatefulSet завершилась ошибкой, серия публикуется только при уже
-подтверждённом `-1`. Метрика `vault_token_checker_failed_statefulsets` показывает
-число StatefulSet с неполной проверкой. До первого завершённого обхода
+StatefulSet завершилась ошибкой, его `token_ttl` равен `-1`.
+Метрика `vault_token_checker_failed_statefulsets` показывает число
+StatefulSet с неполной проверкой. Экспортёр пишет JSON-логи в stderr.
+Записи об ошибках проверки содержат поля `namespace`, `statefulset` и `error`.
+
+До первого завершённого обхода
 или после ошибки обхода целиком `/metrics` возвращает HTTP 503.
 
 ## Развёртывание

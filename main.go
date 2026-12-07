@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -286,7 +286,7 @@ func collect(ctx context.Context, k kubernetes, v vault) (string, error) {
 		return "", err
 	}
 	var metrics strings.Builder
-	metrics.WriteString("# HELP token_ttl Vault token TTL in seconds, or -1 if invalid.\n# TYPE token_ttl gauge\n")
+	metrics.WriteString("# HELP token_ttl Vault token TTL in seconds, or -1 if invalid or the check failed.\n# TYPE token_ttl gauge\n")
 	checks := make(map[string]check)
 	failed := 0
 	for _, set := range sets {
@@ -301,7 +301,7 @@ func collect(ctx context.Context, k kubernetes, v vault) (string, error) {
 			for _, c := range containers {
 				token, found, err := k.containerToken(ctx, namespace, c)
 				if err != nil {
-					log.Printf("%s/%s: %v", namespace, name, err)
+					slog.Error("reading VAULT_TOKEN failed", "namespace", namespace, "statefulset", name, "error", err)
 					incomplete = true
 					continue
 				}
@@ -314,7 +314,7 @@ func collect(ctx context.Context, k kubernetes, v vault) (string, error) {
 					checks[token] = result
 				}
 				if result.err != nil {
-					log.Printf("%s/%s: %v", namespace, name, result.err)
+					slog.Error("Vault token check failed", "namespace", namespace, "statefulset", name, "error", result.err)
 					incomplete = true
 					continue
 				}
@@ -325,8 +325,9 @@ func collect(ctx context.Context, k kubernetes, v vault) (string, error) {
 		}
 		if incomplete {
 			failed++
+			minimum = -1
 		}
-		if hasTTL && (!incomplete || minimum == -1) {
+		if hasTTL || incomplete {
 			ttl := strconv.FormatFloat(float64(minimum), 'g', -1, 64)
 			fmt.Fprintf(&metrics, "token_ttl{engine=\"insure-users\",secret=\"%s\",namespace=\"%s\"} %s\n",
 				labelEscape.Replace(name), labelEscape.Replace(namespace), ttl)
@@ -346,17 +347,23 @@ func envDefault(name, fallback string) string {
 	return fallback
 }
 
+func fatal(message string, args ...any) {
+	slog.Error(message, args...)
+	os.Exit(1)
+}
+
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	vaultAPI, err := newAPI(os.Getenv("VAULT_ADDR"), os.Getenv("VAULT_CACERT"))
 	if err != nil {
-		log.Fatalf("Vault configuration: %v", err)
+		fatal("invalid Vault configuration", "error", err)
 	}
 	address := os.Getenv("KUBE_API_URL")
 	tokenFile, caFile := os.Getenv("KUBE_TOKEN_FILE"), os.Getenv("KUBE_CA_FILE")
 	if address == "" {
 		host, port := os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT")
 		if host == "" || port == "" {
-			log.Fatal("run inside Kubernetes or set KUBE_API_URL")
+			fatal("run inside Kubernetes or set KUBE_API_URL")
 		}
 		address = "https://" + net.JoinHostPort(host, port)
 		tokenFile = envDefault("KUBE_TOKEN_FILE", serviceAccount+"token")
@@ -364,15 +371,15 @@ func main() {
 	}
 	kubeAPI, err := newAPI(address, caFile)
 	if err != nil {
-		log.Fatalf("Kubernetes configuration: %v", err)
+		fatal("invalid Kubernetes configuration", "error", err)
 	}
 	interval, err := time.ParseDuration(envDefault("SCAN_INTERVAL", "12h"))
 	if err != nil || interval <= 0 {
-		log.Fatal("SCAN_INTERVAL must be a positive duration")
+		fatal("SCAN_INTERVAL must be a positive duration")
 	}
 	timeout, err := time.ParseDuration(envDefault("SCAN_TIMEOUT", "5m"))
 	if err != nil || timeout <= 0 {
-		log.Fatal("SCAN_TIMEOUT must be a positive duration")
+		fatal("SCAN_TIMEOUT must be a positive duration")
 	}
 	k := kubernetes{kubeAPI, tokenFile}
 	v := vault{vaultAPI, os.Getenv("VAULT_NAMESPACE")}
@@ -383,7 +390,7 @@ func main() {
 			metrics, err := collect(ctx, k, v)
 			cancel()
 			if err != nil {
-				log.Printf("collection failed: %v", err)
+				slog.Error("collection failed", "error", err)
 				snapshot.Store(nil)
 			} else {
 				snapshot.Store(&metrics)
@@ -407,5 +414,5 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      15 * time.Second,
 	}
-	log.Fatal(server.ListenAndServe())
+	fatal("metrics HTTP server stopped", "error", server.ListenAndServe())
 }

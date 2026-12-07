@@ -66,12 +66,13 @@ func TestCollect(t *testing.T) {
 		`token_ttl{engine="insure-users",secret="worker",namespace="prod"} 2.1089846e+07`,
 		`token_ttl{engine="insure-users",secret="worker",namespace="stage"} -1`,
 		"vault_token_checker_failed_statefulsets 1",
+		`token_ttl{engine="insure-users",secret="denied",namespace="prod"} -1`,
 	} {
 		if !strings.Contains(got, line+"\n") {
 			t.Errorf("missing %q in:\n%s", line, got)
 		}
 	}
-	if strings.Count(got, "token_ttl{") != 2 {
+	if strings.Count(got, "token_ttl{") != 3 {
 		t.Errorf("unexpected token_ttl samples:\n%s", got)
 	}
 }
