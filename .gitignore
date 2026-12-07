@@ -1,0 +1,17 @@
+# Go build and test outputs
+/vault-token-checker
+/vault-token-checker.exe
+/bin/
+/dist/
+*.test
+/coverage.out
+
+# Packaged Helm chart
+vault-token-checker-*.tgz
+
+# Local environment and Helm overrides
+/.env
+values.local.yaml
+
+# macOS
+.DS_Store

@@ -1,0 +1,50 @@
+image:
+  # Репозиторий опубликованного образа без тега.
+  repository: registry.example.com/vault-token-checker
+  # Пустое значение берёт appVersion из Chart.yaml.
+  tag: ""
+  # Политика загрузки образа Kubernetes.
+  pullPolicy: IfNotPresent
+# Secret для доступа к приватному registry в namespace релиза.
+# Пример: [{name: registry-credentials}]
+imagePullSecrets: []
+
+vault:
+  # Обязательный HTTPS-адрес Vault, например https://vault.example.com:8200.
+  # Имя хоста должно совпадать с именем в TLS-сертификате Vault.
+  address: ""
+  # Namespace Vault Enterprise для проверяемых токенов. Пустое значение подходит для Vault OSS.
+  namespace: ""
+  # Корневой сертификат внутреннего УЦ или набор CA-сертификатов в PEM.
+  # Передайте файл через --set-file vault.caPem=./ca.crt или вставьте PEM через блок | в values.
+  # Helm создаст ConfigMap и примонтирует его в контейнер.
+  caPem: ""
+  # Альтернатива caPem: имя существующего ConfigMap в namespace релиза.
+  caConfigMap: ""
+  # Ключ с PEM-файлом в существующем ConfigMap. Для caPem используется ca.crt.
+  caKey: ca.crt
+
+scan:
+  # Пауза между завершением одного обхода и запуском следующего. Первый обход начинается сразу.
+  interval: 12h
+  # Максимальное время одного обхода кластера.
+  timeout: 5m
+
+service:
+  # Порт Kubernetes Service для Prometheus. В контейнере используется 8080.
+  port: 8080
+
+serviceMonitor:
+  # Создать ServiceMonitor. Установите false, если в кластере нет CRD от Prometheus Operator.
+  enabled: true
+  # Лейблы самого ServiceMonitor, которые выбирает serviceMonitorSelector в Prometheus.
+  # Например, labels: {release: kube-prometheus-stack}, если Prometheus требует этот лейбл.
+  labels: {}
+  # Частота опроса /metrics. Проверки токенов выполняются с интервалом scan.interval.
+  interval: 1m
+
+rbac:
+  # Разрешить get для Secret во всех namespace для secretKeyRef и envFrom.secretRef.
+  readSecrets: true
+  # Разрешить get для ConfigMap во всех namespace для configMapKeyRef и envFrom.configMapRef.
+  readConfigMaps: true

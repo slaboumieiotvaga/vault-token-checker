@@ -1,0 +1,10 @@
+{{- if .Values.vault.caPem }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-vault-ca
+  namespace: {{ .Release.Namespace }}
+data:
+  ca.crt: |
+    {{- .Values.vault.caPem | nindent 4 }}
+{{- end }}

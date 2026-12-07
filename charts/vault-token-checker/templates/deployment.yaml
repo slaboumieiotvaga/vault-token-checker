@@ -1,0 +1,83 @@
+{{- $caConfigMap := .Values.vault.caConfigMap -}}
+{{- $caKey := .Values.vault.caKey -}}
+{{- if .Values.vault.caPem -}}
+  {{- if $caConfigMap -}}
+    {{- fail "Set only one of vault.caPem and vault.caConfigMap" -}}
+  {{- end -}}
+  {{- $caConfigMap = printf "%s-vault-ca" .Release.Name -}}
+  {{- $caKey = "ca.crt" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "vault-token-checker.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- if .Values.vault.caPem }}
+      annotations:
+        checksum/vault-ca: {{ .Values.vault.caPem | sha256sum | quote }}
+      {{- end }}
+      labels:
+        {{- include "vault-token-checker.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: {{ printf "%s:%s" .Values.image.repository (default .Chart.AppVersion .Values.image.tag) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: VAULT_ADDR
+              value: {{ required "Set vault.address to the Vault URL" .Values.vault.address | quote }}
+            {{- with .Values.vault.namespace }}
+            - name: VAULT_NAMESPACE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $caConfigMap }}
+            - name: VAULT_CACERT
+              value: /etc/vault-ca/ca.crt
+            {{- end }}
+            - name: SCAN_INTERVAL
+              value: {{ .Values.scan.interval | quote }}
+            - name: SCAN_TIMEOUT
+              value: {{ .Values.scan.timeout | quote }}
+          ports:
+            - name: metrics
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /metrics
+              port: metrics
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- if $caConfigMap }}
+          volumeMounts:
+            - name: vault-ca
+              mountPath: /etc/vault-ca
+              readOnly: true
+          {{- end }}
+      {{- if $caConfigMap }}
+      volumes:
+        - name: vault-ca
+          configMap:
+            name: {{ $caConfigMap | quote }}
+            items:
+              - key: {{ $caKey | quote }}
+                path: ca.crt
+      {{- end }}
